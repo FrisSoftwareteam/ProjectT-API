@@ -283,6 +283,32 @@ class ShareholderUpdateApprovalApiTest extends TestCase
             ->assertJsonPath('data.change_request.status', 'applied');
     }
 
+    public function test_edit_only_maker_can_submit_a_mandate_change_request_via_post(): void
+    {
+        $maker = $this->createAdminWithPermission('edit-maker@example.com', 'shareholder_mandates.edit');
+        $shareholder = $this->createShareholder('edit-post');
+
+        $this->withoutMiddleware(LogApiActivity::class)
+            ->actingAs($maker, 'sanctum')
+            ->postJson("/api/shareholders/{$shareholder->id}/mandates", $this->mandatePayload())
+            ->assertStatus(202)
+            ->assertJsonPath('data.request_type', 'bank_mandate')
+            ->assertJsonPath('data.status', 'submitted');
+
+        $this->assertDatabaseMissing('shareholder_bank_mandates', ['shareholder_id' => $shareholder->id]);
+    }
+
+    public function test_user_without_mandate_create_or_edit_cannot_submit_via_post(): void
+    {
+        $outsider = $this->createAdminWithPermission('no-mandate@example.com', 'shareholders.view');
+        $shareholder = $this->createShareholder('no-perm');
+
+        $this->withoutMiddleware(LogApiActivity::class)
+            ->actingAs($outsider, 'sanctum')
+            ->postJson("/api/shareholders/{$shareholder->id}/mandates", $this->mandatePayload())
+            ->assertForbidden();
+    }
+
     public function test_an_approve_mandate_only_approver_cannot_approve_an_unrelated_change_request(): void
     {
         // The flip side of the test above: widening the route to accept
